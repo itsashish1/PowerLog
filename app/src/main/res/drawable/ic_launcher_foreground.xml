@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Electric motor + centrifugal pump body (charcoal #14171A, evenOdd cutouts) -->
+    <path
+        android:fillColor="#14171A"
+        android:fillType="evenOdd"
+        android:pathData="
+            M31,42 L50,42 C51.1,42 52,42.9 52,44 L52,63 C52,64.1 51.1,65 50,65 L31,65 C28.2,65 26,62.8 26,60 L26,47 C26,44.2 28.2,42 31,42 Z
+            M34,47.5 L47,47.5 C47.8,47.5 48.5,48.2 48.5,49 C48.5,49.8 47.8,50.5 47,50.5 L34,50.5 C33.2,50.5 32.5,49.8 32.5,49 C32.5,48.2 33.2,47.5 34,47.5 Z
+            M34,52 L47,52 C47.8,52 48.5,52.7 48.5,53.5 C48.5,54.3 47.8,55 47,55 L34,55 C33.2,55 32.5,54.3 32.5,53.5 C32.5,52.7 33.2,52 34,52 Z
+            M34,56.5 L47,56.5 C47.8,56.5 48.5,57.2 48.5,58 C48.5,58.8 47.8,59.5 47,59.5 L34,59.5 C33.2,59.5 32.5,58.8 32.5,58 C32.5,57.2 33.2,56.5 34,56.5 Z" />
+
+    <!-- Top terminal junction box on motor -->
+    <path
+        android:fillColor="#14171A"
+        android:pathData="M36,36 L44,36 C45.1,36 46,36.9 46,38 L46,42.5 L34,42.5 L34,38 C34,36.9 34.9,36 36,36 Z" />
+
+    <!-- Drive shaft connecting motor to pump -->
+    <path
+        android:fillColor="#14171A"
+        android:pathData="M51,49.5 L57,49.5 L57,57.5 L51,57.5 Z" />
+
+    <!-- Top vertical discharge outlet pipe + flange -->
+    <path
+        android:fillColor="#14171A"
+        android:pathData="M62,32 L69,32 L69,44 L62,44 Z M59.5,28.5 L71.5,28.5 C72.3,28.5 73,29.2 73,30 L73,31 C73,31.8 72.3,32.5 71.5,32.5 L59.5,32.5 C58.7,32.5 58,31.8 58,31 L58,30 C58,29.2 58.7,28.5 59.5,28.5 Z" />
+
+    <!-- Right horizontal suction inlet pipe + flange -->
+    <path
+        android:fillColor="#14171A"
+        android:pathData="M73,50 L79,50 L79,57 L73,57 Z M79,47.5 L80.5,47.5 C81.3,47.5 82,48.2 82,49 L82,58 C82,58.8 81.3,59.5 80.5,59.5 L79,59.5 C78.2,59.5 77.5,58.8 77.5,58 L77.5,49 C77.5,48.2 78.2,47.5 79,47.5 Z" />
+
+    <!-- Centrifugal pump volute casing with hollow impeller eye (evenOdd) -->
+    <path
+        android:fillColor="#14171A"
+        android:fillType="evenOdd"
+        android:pathData="
+            M65.5,41.5 A12,12 0 1,0 65.5,65.5 A12,12 0 1,0 65.5,41.5 Z
+            M65.5,46.8 A6.7,6.7 0 1,0 65.5,60.2 A6.7,6.7 0 1,0 65.5,46.8 Z" />
+
+    <!-- Solid mounting baseplate & feet -->
+    <path
+        android:fillColor="#14171A"
+        android:pathData="
+            M31,64.5 L35,64.5 L35,68.5 L31,68.5 Z
+            M44,64.5 L48,64.5 L48,68.5 L44,68.5 Z
+            M61,64 L70,64 L70,68.5 L61,68.5 Z
+            M28.5,68 L72.5,68 C73.6,68 74.5,68.9 74.5,70 C74.5,71.1 73.6,72 72.5,72 L28.5,72 C27.4,72 26.5,71.1 26.5,70 C26.5,68.9 27.4,68 28.5,68 Z" />
+
+    <!-- Signature PowerLog active green status dot inside impeller eye (#16A34A) -->
+    <path
+        android:fillColor="#16A34A"
+        android:pathData="M65.5,49.8 A3.7,3.7 0 1,0 65.5,57.2 A3.7,3.7 0 1,0 65.5,49.8 Z" />
+</vector>
