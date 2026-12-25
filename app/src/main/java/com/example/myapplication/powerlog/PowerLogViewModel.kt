@@ -1,7 +1,10 @@
 package com.example.myapplication.powerlog
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.os.PowerManager
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
@@ -44,6 +47,7 @@ class PowerLogViewModel(application: Application) : AndroidViewModel(application
     private var cachedRates: List<RateEntry> = emptyList()
     private var cachedAssignments: Map<String, Long?> = emptyMap()
     private var cachedPayments: List<PaymentRecord> = emptyList()
+    private var isBackupInProgress: Boolean = false
 
     private val _uiState = MutableStateFlow(PowerLogUiState())
     val uiState: StateFlow<PowerLogUiState> = _uiState.asStateFlow()
@@ -56,6 +60,9 @@ class PowerLogViewModel(application: Application) : AndroidViewModel(application
 
     init {
         loadDbAndPrefsAndScan()
+        if (PowerLogPrefs.isAutoBackupEnabled(appContext)) {
+            PowerLogBackupManager.scheduleNextMidnightBackup(appContext)
+        }
         viewModelScope.launch {
             SmsRepository.smsUpdated.collect {
                 reloadCachedEvents()
@@ -263,6 +270,109 @@ class PowerLogViewModel(application: Application) : AndroidViewModel(application
         PowerLogShareHelper.sharePaymentsCsv(appContext, cachedPayments, cachedPeople)
     }
 
+    // --- Google Drive Midnight Auto-Backup & Restore ---
+
+    fun updateDriveBackupConfig(url: String, secret: String) {
+        val cleanUrl = url.trim()
+        PowerLogPrefs.setDriveBackupUrl(appContext, cleanUrl)
+        PowerLogPrefs.setDriveBackupSecret(appContext, secret.trim())
+        if (cleanUrl.isNotBlank() && PowerLogBackupManager.isValidAppsScriptUrl(cleanUrl)) {
+            if (PowerLogPrefs.isAutoBackupEnabled(appContext)) {
+                PowerLogBackupManager.scheduleNextMidnightBackup(appContext)
+            }
+            _notices.tryEmit("Drive backup URL saved")
+        } else if (cleanUrl.isBlank()) {
+            PowerLogPrefs.setAutoBackupEnabled(appContext, false)
+            PowerLogBackupManager.cancelMidnightBackup(appContext)
+            _notices.tryEmit("Drive backup URL cleared")
+        } else {
+            _notices.tryEmit("URL must start with https://script.google.com/")
+        }
+        publishState()
+    }
+
+    fun toggleAutoBackup(enabled: Boolean) {
+        val url = PowerLogPrefs.getDriveBackupUrl(appContext)
+        if (enabled && !PowerLogBackupManager.isValidAppsScriptUrl(url)) {
+            _notices.tryEmit("Set your Google Apps Script URL first")
+            return
+        }
+        PowerLogPrefs.setAutoBackupEnabled(appContext, enabled)
+        if (enabled) {
+            PowerLogBackupManager.scheduleNextMidnightBackup(appContext)
+            _notices.tryEmit("Auto-backup scheduled daily at 12:00 AM")
+        } else {
+            PowerLogBackupManager.cancelMidnightBackup(appContext)
+            _notices.tryEmit("Midnight auto-backup turned off")
+        }
+        publishState()
+    }
+
+    fun backupNowToDrive() {
+        if (isBackupInProgress) return
+        val url = PowerLogPrefs.getDriveBackupUrl(appContext)
+        if (!PowerLogBackupManager.isValidAppsScriptUrl(url)) {
+            _notices.tryEmit("Set your Google Apps Script URL first")
+            return
+        }
+        isBackupInProgress = true
+        publishState()
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                PowerLogBackupManager.performDriveBackup(appContext)
+            }
+            isBackupInProgress = false
+            publishState()
+            when (result) {
+                is BackupUploadResult.Success -> _notices.tryEmit(result.message)
+                is BackupUploadResult.Failure -> _notices.tryEmit("Backup failed: ${result.error}")
+            }
+        }
+    }
+
+    fun exportLocalBackupJson() {
+        val json = PowerLogBackupManager.exportBackupJson(appContext)
+        val fileName = PowerLogBackupManager.buildBackupFileName()
+        PowerLogShareHelper.shareBackupJson(appContext, json, fileName)
+    }
+
+    fun copyAppsScriptTemplate() {
+        val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("PowerLog Apps Script", PowerLogBackupManager.APPS_SCRIPT_TEMPLATE))
+        _notices.tryEmit("Apps Script copied to clipboard")
+    }
+
+    fun restoreBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val json = withContext(Dispatchers.IO) {
+                runCatching {
+                    appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw IllegalStateException("Could not open selected file")
+                }
+            }
+            val text = json.getOrElse {
+                _notices.tryEmit("Restore failed: ${it.message}")
+                return@launch
+            }
+            val restored = withContext(Dispatchers.IO) {
+                PowerLogBackupManager.restoreFromJson(appContext, text)
+            }
+            restored.onSuccess { payload ->
+                refreshDbCache()
+                val num = payload.smsNumber
+                currentEvents = if (num.isNotBlank()) {
+                    PowerLogPrefs.loadCachedEvents(appContext, num)
+                } else {
+                    emptyList()
+                }
+                publishState()
+                _notices.tryEmit("Restored ${payload.people.size} names & ${payload.payments.size} payments")
+            }.onFailure { err ->
+                _notices.tryEmit("Invalid backup: ${err.message}")
+            }
+        }
+    }
+
     fun shareKhataToKeep(khata: PersonKhataState) {
         PowerLogShareHelper.shareKhataToKeep(appContext, khata)
     }
@@ -396,6 +506,16 @@ class PowerLogViewModel(application: Application) : AndroidViewModel(application
         val startDateMs = PowerLogPrefs.getStartDateMillis(appContext)
         val startDateLabel = SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(startDateMs))
         val currentRate = HisabCalculator.getRateForTimestamp(System.currentTimeMillis(), cachedRates)
+        val driveUrl = PowerLogPrefs.getDriveBackupUrl(appContext)
+        val driveSecret = PowerLogPrefs.getDriveBackupSecret(appContext)
+        val autoBackup = PowerLogPrefs.isAutoBackupEnabled(appContext)
+        val lastBackupMs = PowerLogPrefs.getLastBackupTimeMs(appContext)
+        val lastBackupLabel = if (lastBackupMs > 0L) {
+            SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date(lastBackupMs))
+        } else {
+            "Never"
+        }
+        val lastBackupStatus = PowerLogPrefs.getLastBackupStatus(appContext)
 
         if (number.isBlank()) {
             val sampleSummaries = LogRange.entries.associateWith { PowerLogSampleData.summaryFor(it) }
@@ -428,6 +548,12 @@ class PowerLogViewModel(application: Application) : AndroidViewModel(application
                     rateHistory = cachedRates,
                     people = cachedPeople,
                     paymentCount = cachedPayments.size,
+                    driveBackupUrl = driveUrl,
+                    driveBackupSecret = driveSecret,
+                    autoBackupEnabled = autoBackup,
+                    lastBackupLabel = lastBackupLabel,
+                    lastBackupStatus = lastBackupStatus,
+                    isBackupInProgress = isBackupInProgress,
                 ),
                 isUsingSampleData = true,
             )
@@ -471,6 +597,12 @@ class PowerLogViewModel(application: Application) : AndroidViewModel(application
                 rateHistory = cachedRates,
                 people = cachedPeople,
                 paymentCount = cachedPayments.size,
+                driveBackupUrl = driveUrl,
+                driveBackupSecret = driveSecret,
+                autoBackupEnabled = autoBackup,
+                lastBackupLabel = lastBackupLabel,
+                lastBackupStatus = lastBackupStatus,
+                isBackupInProgress = isBackupInProgress,
             ),
             isUsingSampleData = false,
         )

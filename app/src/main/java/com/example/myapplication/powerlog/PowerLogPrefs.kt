@@ -16,6 +16,12 @@ object PowerLogPrefs {
     private const val KEY_LAST_SCAN = "last_scan_time"
     private const val KEY_START_DATE = "start_date_millis"
     private const val KEY_CACHED_EVENTS = "cached_sms_events"
+    private const val KEY_DRIVE_BACKUP_URL = "drive_backup_url"
+    private const val KEY_DRIVE_BACKUP_SECRET = "drive_backup_secret"
+    private const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
+    private const val KEY_LAST_BACKUP_TIME_MS = "last_backup_time_ms"
+    private const val KEY_LAST_BACKUP_STATUS = "last_backup_status"
+    private const val KEY_LAST_BACKUP_FILE = "last_backup_file"
 
     val defaultParseFields = listOf("Voltage", "Current", "Motor", "Trip")
 
@@ -133,5 +139,60 @@ object PowerLogPrefs {
 
     fun clearCachedEvents(context: Context) {
         prefs(context).edit().remove(KEY_CACHED_EVENTS).apply()
+    }
+
+    fun getRawCachedEventsJson(context: Context): String? =
+        prefs(context).getString(KEY_CACHED_EVENTS, null)
+
+    fun setRawCachedEventsJson(context: Context, json: String?) {
+        val editor = prefs(context).edit()
+        if (json.isNullOrBlank()) {
+            editor.remove(KEY_CACHED_EVENTS)
+        } else {
+            editor.putString(KEY_CACHED_EVENTS, json)
+        }
+        editor.apply()
+    }
+
+    // --- Google Drive Midnight Auto-Backup (Apps Script Webhook) ---
+
+    fun getDriveBackupUrl(context: Context): String =
+        prefs(context).getString(KEY_DRIVE_BACKUP_URL, "")?.trim().orEmpty()
+
+    fun setDriveBackupUrl(context: Context, url: String) {
+        prefs(context).edit().putString(KEY_DRIVE_BACKUP_URL, url.trim()).apply()
+    }
+
+    fun getDriveBackupSecret(context: Context): String =
+        prefs(context).getString(KEY_DRIVE_BACKUP_SECRET, "")?.trim().orEmpty()
+
+    fun setDriveBackupSecret(context: Context, secret: String) {
+        prefs(context).edit().putString(KEY_DRIVE_BACKUP_SECRET, secret.trim()).apply()
+    }
+
+    fun isAutoBackupEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUTO_BACKUP_ENABLED, false)
+
+    fun setAutoBackupEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, enabled).apply()
+    }
+
+    fun getLastBackupTimeMs(context: Context): Long =
+        prefs(context).getLong(KEY_LAST_BACKUP_TIME_MS, 0L)
+
+    fun getLastBackupStatus(context: Context): String =
+        prefs(context).getString(KEY_LAST_BACKUP_STATUS, "") ?: ""
+
+    fun getLastBackupFileName(context: Context): String =
+        prefs(context).getString(KEY_LAST_BACKUP_FILE, "") ?: ""
+
+    fun recordBackupResult(context: Context, timeMs: Long, status: String, fileName: String = "") {
+        prefs(context).edit()
+            .putLong(KEY_LAST_BACKUP_TIME_MS, timeMs)
+            .putString(KEY_LAST_BACKUP_STATUS, status)
+            .apply {
+                if (fileName.isNotBlank()) putString(KEY_LAST_BACKUP_FILE, fileName)
+            }
+            .apply()
     }
 }

@@ -86,6 +86,14 @@ fun PowerLogApp(
         viewModel.onPermissionResult(granted)
     }
 
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.restoreBackupFromUri(uri)
+        }
+    }
+
     LaunchedEffect(viewModel) {
         viewModel.notices.collect { message ->
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -219,6 +227,18 @@ fun PowerLogApp(
                                     Manifest.permission.RECEIVE_SMS,
                                 ),
                             )
+                        },
+                        onUpdateDriveBackupConfig = { url, secret ->
+                            viewModel.updateDriveBackupConfig(url, secret)
+                        },
+                        onToggleAutoBackup = { enabled ->
+                            viewModel.toggleAutoBackup(enabled)
+                        },
+                        onBackupNowToDrive = { viewModel.backupNowToDrive() },
+                        onCopyAppsScript = { viewModel.copyAppsScriptTemplate() },
+                        onExportLocalBackup = { viewModel.exportLocalBackupJson() },
+                        onRestoreBackupClick = {
+                            restoreBackupLauncher.launch(arrayOf("*/*"))
                         },
                     )
                 }

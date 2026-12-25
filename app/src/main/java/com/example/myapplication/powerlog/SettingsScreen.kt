@@ -82,6 +82,12 @@ fun SettingsScreen(
     onGoogleKeepShare: () -> Unit,
     onToggleSplitAtMidnight: (Boolean) -> Unit,
     onRequestSmsPermission: () -> Unit = {},
+    onUpdateDriveBackupConfig: (url: String, secret: String) -> Unit = { _, _ -> },
+    onToggleAutoBackup: (Boolean) -> Unit = {},
+    onBackupNowToDrive: () -> Unit = {},
+    onCopyAppsScript: () -> Unit = {},
+    onExportLocalBackup: () -> Unit = {},
+    onRestoreBackupClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showNumberDialog by remember { mutableStateOf(false) }
@@ -91,6 +97,7 @@ fun SettingsScreen(
     var showRateDialog by remember { mutableStateOf(false) }
     var showRateHistoryDialog by remember { mutableStateOf(false) }
     var showSavedNamesDialog by remember { mutableStateOf(false) }
+    var showDriveSetupDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(openRateDialogInitially) {
         if (openRateDialogInitially) {
@@ -130,10 +137,11 @@ fun SettingsScreen(
                 )
             }
             GlassPill {
-                StatusDot(color = PowerLogGreen, size = 6.dp)
+                val backupActive = settings.autoBackupEnabled && settings.driveBackupUrl.isNotBlank()
+                StatusDot(color = if (backupActive) PowerLogGreen else SettingsMuted, size = 6.dp)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "OFFLINE",
+                    text = if (backupActive) "AUTO BACKUP" else "LOCAL",
                     color = PowerLogCharcoal,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
@@ -247,6 +255,77 @@ fun SettingsScreen(
             }
         }
 
+        SectionHeader(title = "BACKUP & GOOGLE DRIVE")
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 10.dp) {
+            Column {
+                SettingsRow(
+                    icon = PowerLogIcons.Refresh,
+                    title = "Midnight auto-backup",
+                    subtitle = if (settings.autoBackupEnabled) {
+                        "Every day at 12:00 AM to Drive"
+                    } else {
+                        "Off · tap to enable daily Drive backup"
+                    },
+                    onClick = { onToggleAutoBackup(!settings.autoBackupEnabled) },
+                    trailing = {
+                        Switch(
+                            checked = settings.autoBackupEnabled,
+                            onCheckedChange = onToggleAutoBackup,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = PowerLogWhite,
+                                checkedTrackColor = PowerLogCharcoal,
+                                checkedBorderColor = PowerLogCharcoal,
+                                uncheckedThumbColor = SettingsMuted,
+                                uncheckedTrackColor = PowerLogWhite,
+                                uncheckedBorderColor = SettingsDivider,
+                            ),
+                        )
+                    },
+                )
+                PowerLogHairline(modifier = Modifier.padding(horizontal = 16.dp))
+                SettingsRow(
+                    icon = PowerLogIcons.Share,
+                    title = "Google Drive setup",
+                    subtitle = if (settings.driveBackupUrl.isBlank()) {
+                        "Not set · paste Apps Script URL"
+                    } else {
+                        "Connected · tap to edit or copy script"
+                    },
+                    onClick = { showDriveSetupDialog = true },
+                    trailing = { Chevron() },
+                )
+                PowerLogHairline(modifier = Modifier.padding(horizontal = 16.dp))
+                val nowSubtitle = when {
+                    settings.isBackupInProgress -> "Uploading backup to Google Drive..."
+                    settings.lastBackupStatus.isNotBlank() -> "${settings.lastBackupLabel} · ${settings.lastBackupStatus}"
+                    else -> "Last backup: ${settings.lastBackupLabel}"
+                }
+                SettingsRow(
+                    icon = PowerLogIcons.Download,
+                    title = "Backup now to Drive",
+                    subtitle = nowSubtitle,
+                    onClick = onBackupNowToDrive,
+                    trailing = { Chevron() },
+                )
+                PowerLogHairline(modifier = Modifier.padding(horizontal = 16.dp))
+                SettingsRow(
+                    icon = PowerLogIcons.Download,
+                    title = "Export local backup (.json)",
+                    subtitle = "Save or share complete backup file",
+                    onClick = onExportLocalBackup,
+                    trailing = { Chevron() },
+                )
+                PowerLogHairline(modifier = Modifier.padding(horizontal = 16.dp))
+                SettingsRow(
+                    icon = PowerLogIcons.Refresh,
+                    title = "Restore from backup (.json)",
+                    subtitle = "Pick saved file from Drive or phone",
+                    onClick = onRestoreBackupClick,
+                    trailing = { Chevron() },
+                )
+            }
+        }
+
         SectionHeader(title = "LOGGING & DEVICE")
         GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 10.dp) {
             Column {
@@ -301,11 +380,99 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "PowerLog · Offline · v1.0",
+            text = "PowerLog · Local-first + Drive Backup · v1.0",
             color = SettingsMuted,
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 4.dp),
             style = TextStyle(fontFeatureSettings = "tnum"),
+        )
+    }
+
+    // --- Google Drive Apps Script Setup Dialog ---
+    if (showDriveSetupDialog) {
+        var urlDraft by remember { mutableStateOf(settings.driveBackupUrl) }
+        var secretDraft by remember { mutableStateOf(settings.driveBackupSecret) }
+        AlertDialog(
+            onDismissRequest = { showDriveSetupDialog = false },
+            containerColor = PowerLogWhite,
+            tonalElevation = 0.dp,
+            title = {
+                Text(
+                    text = "Google Drive backup setup",
+                    color = PowerLogCharcoal,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "1. Tap \"Copy Script\" below.\n" +
+                            "2. Open script.google.com → New project → paste & Save.\n" +
+                            "3. Deploy → New deployment → Web app (Execute as: Me, Access: Anyone).\n" +
+                            "4. Paste the Web app URL below.",
+                        color = SettingsMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                    TextButton(
+                        onClick = onCopyAppsScript,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFF6F8FA)),
+                    ) {
+                        Text(
+                            text = "Copy Apps Script",
+                            color = PowerLogCharcoal,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = urlDraft,
+                        onValueChange = { urlDraft = it },
+                        singleLine = true,
+                        label = { Text("Web app URL (https://script.google.com/...)", fontSize = 11.sp) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = PowerLogCharcoal,
+                            unfocusedBorderColor = SettingsDivider,
+                            cursorColor = PowerLogCharcoal,
+                            focusedTextColor = PowerLogCharcoal,
+                            unfocusedTextColor = PowerLogCharcoal,
+                        ),
+                        textStyle = TextStyle(fontSize = 13.sp),
+                    )
+                    OutlinedTextField(
+                        value = secretDraft,
+                        onValueChange = { secretDraft = it },
+                        singleLine = true,
+                        label = { Text("Optional secret (must match SECRET in script)", fontSize = 11.sp) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = PowerLogCharcoal,
+                            unfocusedBorderColor = SettingsDivider,
+                            cursorColor = PowerLogCharcoal,
+                            focusedTextColor = PowerLogCharcoal,
+                            unfocusedTextColor = PowerLogCharcoal,
+                        ),
+                        textStyle = TextStyle(fontSize = 13.sp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onUpdateDriveBackupConfig(urlDraft, secretDraft)
+                        showDriveSetupDialog = false
+                    },
+                ) {
+                    Text("Save", color = PowerLogCharcoal, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDriveSetupDialog = false }) {
+                    Text("Cancel", color = SettingsMuted)
+                }
+            },
         )
     }
 

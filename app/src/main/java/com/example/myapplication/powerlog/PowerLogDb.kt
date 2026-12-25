@@ -393,4 +393,85 @@ class PowerLogDb(context: Context) :
             "$COL_PAY_ID = ?",
             arrayOf(id.toString()),
         ) > 0
+
+    // --- Full Backup / Restore ---
+
+    fun getAllAssignmentEntries(): List<Triple<String, Long?, Long>> {
+        val result = mutableListOf<Triple<String, Long?, Long>>()
+        readableDatabase.rawQuery(
+            "SELECT $COL_ASSIGN_KEY, $COL_ASSIGN_PERSON_ID, $COL_ASSIGN_UPDATED_MS FROM $TABLE_ASSIGNMENTS",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val pid = if (cursor.isNull(1)) null else cursor.getLong(1)
+                result += Triple(cursor.getString(0), pid, cursor.getLong(2))
+            }
+        }
+        return result
+    }
+
+    /**
+     * Atomically replaces all Hisab & Khata tables from a validated backup payload.
+     */
+    fun replaceAllData(
+        people: List<Person>,
+        rates: List<RateEntry>,
+        assignments: List<Triple<String, Long?, Long>>,
+        payments: List<PaymentRecord>,
+    ) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_PAYMENTS, null, null)
+            db.delete(TABLE_ASSIGNMENTS, null, null)
+            db.delete(TABLE_RATE_HISTORY, null, null)
+            db.delete(TABLE_PEOPLE, null, null)
+
+            people.forEach { p ->
+                val cv = ContentValues().apply {
+                    put(COL_PERSON_ID, p.id)
+                    put(COL_PERSON_NAME, p.name)
+                    put(COL_PERSON_IS_SELF, if (p.isSelf) 1 else 0)
+                }
+                db.insertWithOnConflict(TABLE_PEOPLE, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+
+            rates.forEach { r ->
+                val cv = ContentValues().apply {
+                    if (r.id > 0L) put(COL_RATE_ID, r.id)
+                    put(COL_RATE_EFFECTIVE_MS, r.effectiveFromMs)
+                    put(COL_RATE_PER_HOUR, r.ratePerHour)
+                    put(COL_RATE_CREATED_MS, r.createdAtMs)
+                }
+                db.insertWithOnConflict(TABLE_RATE_HISTORY, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+
+            assignments.forEach { (key, personId, updatedMs) ->
+                val cv = ContentValues().apply {
+                    put(COL_ASSIGN_KEY, key)
+                    if (personId == null) putNull(COL_ASSIGN_PERSON_ID) else put(COL_ASSIGN_PERSON_ID, personId)
+                    put(COL_ASSIGN_UPDATED_MS, updatedMs)
+                }
+                db.insertWithOnConflict(TABLE_ASSIGNMENTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+
+            payments.forEach { p ->
+                val cv = ContentValues().apply {
+                    if (p.id > 0L) put(COL_PAY_ID, p.id)
+                    put(COL_PAY_PERSON_ID, p.personId)
+                    put(COL_PAY_AMOUNT, p.amount)
+                    put(COL_PAY_PAID_AT_MS, p.paidAtMs)
+                    put(COL_PAY_METHOD, p.method.trim().ifBlank { "Cash" })
+                    put(COL_PAY_NOTE, p.note.trim())
+                    put(COL_PAY_CREATED_MS, p.createdAtMs)
+                }
+                db.insertWithOnConflict(TABLE_PAYMENTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+
+            seedDefaults(db)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
 }

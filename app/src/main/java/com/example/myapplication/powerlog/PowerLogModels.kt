@@ -158,6 +158,12 @@ data class SettingsUiState(
     val rateHistory: List<RateEntry> = emptyList(),
     val people: List<Person> = emptyList(),
     val paymentCount: Int = 0,
+    val driveBackupUrl: String = "",
+    val driveBackupSecret: String = "",
+    val autoBackupEnabled: Boolean = false,
+    val lastBackupLabel: String = "Never",
+    val lastBackupStatus: String = "",
+    val isBackupInProgress: Boolean = false,
 ) {
     val parseFieldsSummary: String
         get() = if (parseFields.isEmpty()) "None selected" else parseFields.joinToString(", ")

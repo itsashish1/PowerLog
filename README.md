@@ -1,6 +1,6 @@
 # PowerLog
 
-Private, 100% offline Android app built with Kotlin, Jetpack Compose (Material 3), and native SQLite (`PowerLogDb`) to monitor a **4G GSM ECO 1PC** starter controller via SMS and maintain a water-billing ledger (`Hisab` & `Person Khata`).
+Local-first Android app built with Kotlin, Jetpack Compose (Material 3), and native SQLite (`PowerLogDb`) to monitor a **4G GSM ECO 1PC** starter controller via SMS, maintain a water-billing ledger (`Hisab` & `Person Khata`), and automatically back up to Google Drive every night at **12:00 AM**.
 
 ## Features
 - **Home:** Live Motor ON / OFF status, voltage, current, trip state, and recent intervals from the configured controller SMS number.
@@ -10,12 +10,16 @@ Private, 100% offline Android app built with Kotlin, Jetpack Compose (Material 3
   - 1-tap person assignment for each `MOTOR : ON` session (`Apna Khet` counts as ₹0/hr).
   - Date-based rate history (past sessions always keep their locked historical rate).
   - Khatabook-style payment ledger (`Cash` / `UPI` / `Other`), `Baaki / Settled / Advance` balance tracking, mixed timeline with edit/delete, and shareable summary.
+- **Backup & Google Drive (Settings):**
+  - Automatic daily **12:00 AM** full JSON backup to your own Google Drive folder (`PowerLog Backups`) via Google Apps Script Web App (`AlarmManager` + network-aware `JobScheduler` retry + reboot rescheduling).
+  - Manual **Backup now to Drive**, **Export local backup (.json)**, and **Restore from backup (.json)**.
+  - Android OS Auto Backup rules (`backup_rules.xml` & `data_extraction_rules.xml`) configured for `powerlog.db` and `powerlog_prefs.xml`.
 - **Settings:** Dynamic SMS sender number, parse field toggles, start-date filter, water billing rate & rate history, saved names, CSV exports (`Sessions` & `Payments`), and Xiaomi permission checks.
 
-## Privacy & Offline Guarantee
-- No `INTERNET` or `ACCESS_NETWORK_STATE` permissions (`tools:node="remove"` in `AndroidManifest.xml`).
-- No foreground service or background polling.
-- Only `READ_SMS` and `RECEIVE_SMS` are used to read messages from the user-configured controller number.
+## Permissions
+- `READ_SMS`, `RECEIVE_SMS` — read messages from the user-configured controller number only.
+- `INTERNET`, `ACCESS_NETWORK_STATE` — used solely for uploading your JSON backup to your own Google Apps Script Web App URL.
+- `RECEIVE_BOOT_COMPLETED` — re-schedules the midnight 12:00 AM backup alarm after device reboot.
 
 ## Build Setup
 1. Open the project in Android Studio.

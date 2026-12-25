@@ -75,6 +75,18 @@ object PowerLogShareHelper {
         }
     }
 
+    fun shareBackupJson(context: Context, json: String, fileName: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_SUBJECT, fileName)
+            putExtra(Intent.EXTRA_TEXT, json)
+        }
+        val chooser = Intent.createChooser(intent, "Save PowerLog Backup").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(chooser) }
+    }
+
     fun sharePaymentsCsv(
         context: Context,
         payments: List<PaymentRecord>,
