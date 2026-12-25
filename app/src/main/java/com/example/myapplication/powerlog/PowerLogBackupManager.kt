@@ -5,11 +5,16 @@ import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -315,6 +320,60 @@ object PowerLogBackupManager {
 
     fun exportBackupJson(context: Context): String =
         encodePayload(captureCurrentBackup(context))
+
+    /**
+     * Zero-setup automatic local backup: writes a full JSON snapshot to Documents/PowerLog/
+     * (via MediaStore on Android 10+, no storage permission needed) so midnight backup ALWAYS
+     * works out of the box without any user configuration.
+     */
+    fun saveLocalAutoBackup(context: Context): BackupUploadResult {
+        val now = System.currentTimeMillis()
+        val fileName = buildBackupFileName(now)
+        val json = exportBackupJson(context)
+        val bytes = json.toByteArray(Charsets.UTF_8)
+
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val relPath = "${Environment.DIRECTORY_DOCUMENTS}/PowerLog/"
+                // Replace same-day backup file cleanly to avoid duplicate "(1)" copies
+                resolver.delete(
+                    MediaStore.Files.getContentUri("external"),
+                    "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+                    arrayOf(relPath, fileName),
+                )
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Files.getContentUri("external"), values)
+                    ?: throw IllegalStateException("Could not create Documents/PowerLog/$fileName")
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("Could not write $fileName")
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } else {
+                val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "PowerLog")
+                if (!dir.exists()) dir.mkdirs()
+                File(dir, fileName).writeBytes(bytes)
+                val existing = dir.listFiles { f -> f.name.startsWith("powerlog-backup-") }
+                    ?.sortedByDescending { it.lastModified() }
+                    .orEmpty()
+                existing.drop(30).forEach { it.delete() }
+            }
+            // Also keep a copy inside app-private filesDir so it's included in Android OS backup too
+            val internalDir = File(context.filesDir, "backups").apply { mkdirs() }
+            File(internalDir, "powerlog-latest.json").writeBytes(bytes)
+            PowerLogPrefs.recordLocalBackupResult(context, now, fileName)
+            BackupUploadResult.Success(fileName, "Saved to Documents/PowerLog/$fileName")
+        } catch (e: Exception) {
+            val msg = e.message?.take(120) ?: e.javaClass.simpleName
+            BackupUploadResult.Failure(msg)
+        }
+    }
 
     fun restoreFromJson(context: Context, json: String): Result<PowerLogBackupPayload> {
         val parsed = decodePayload(json)

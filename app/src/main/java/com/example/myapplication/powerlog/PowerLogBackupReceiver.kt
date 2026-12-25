@@ -8,8 +8,10 @@ import android.content.Intent
 import java.util.concurrent.Executors
 
 /**
- * Triggers the midnight 12:00 AM Google Drive backup job and re-schedules
- * the alarm after reboot or clock/timezone changes.
+ * Triggers the midnight 12:00 AM automatic backup:
+ * 1. ALWAYS saves a zero-setup full JSON snapshot to Documents/PowerLog/powerlog-backup-YYYY-MM-DD.json.
+ * 2. Keeps powerlog.db + powerlog_prefs.xml ready for Android OS Google Drive Auto Backup.
+ * 3. If the user configured a Google Apps Script URL, also enqueues an automatic Drive upload job.
  */
 class PowerLogBackupReceiver : BroadcastReceiver() {
 
@@ -21,10 +23,20 @@ class PowerLogBackupReceiver : BroadcastReceiver() {
         }
         when (action) {
             PowerLogBackupManager.ACTION_MIDNIGHT_BACKUP -> {
-                // Immediately arm next night's 12:00 AM alarm
                 PowerLogBackupManager.scheduleNextMidnightBackup(context)
-                if (PowerLogBackupManager.isValidAppsScriptUrl(PowerLogPrefs.getDriveBackupUrl(context))) {
-                    PowerLogBackupManager.enqueueBackupJob(context)
+                val pending = goAsync()
+                Executors.newSingleThreadExecutor().execute {
+                    try {
+                        PowerLogBackupManager.saveLocalAutoBackup(context.applicationContext)
+                        if (PowerLogBackupManager.isValidAppsScriptUrl(
+                                PowerLogPrefs.getDriveBackupUrl(context.applicationContext),
+                            )
+                        ) {
+                            PowerLogBackupManager.enqueueBackupJob(context.applicationContext)
+                        }
+                    } finally {
+                        pending.finish()
+                    }
                 }
             }
             Intent.ACTION_BOOT_COMPLETED,
@@ -39,7 +51,7 @@ class PowerLogBackupReceiver : BroadcastReceiver() {
 
 /**
  * Built-in Android JobService that waits for internet connectivity (NETWORK_TYPE_ANY)
- * and uploads the full PowerLog JSON backup to Google Drive via Apps Script.
+ * and uploads the full PowerLog JSON backup to Google Drive via Apps Script (when configured).
  */
 class PowerLogBackupJobService : JobService() {
 
@@ -61,9 +73,7 @@ class PowerLogBackupJobService : JobService() {
         return true
     }
 
-    override fun onStopJob(params: JobParameters?): Boolean {
-        return true
-    }
+    override fun onStopJob(params: JobParameters?): Boolean = true
 
     override fun onDestroy() {
         executor.shutdownNow()

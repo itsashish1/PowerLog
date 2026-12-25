@@ -137,7 +137,7 @@ fun SettingsScreen(
                 )
             }
             GlassPill {
-                val backupActive = settings.autoBackupEnabled && settings.driveBackupUrl.isNotBlank()
+                val backupActive = settings.autoBackupEnabled
                 StatusDot(color = if (backupActive) PowerLogGreen else SettingsMuted, size = 6.dp)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -261,10 +261,12 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = PowerLogIcons.Refresh,
                     title = "Midnight auto-backup",
-                    subtitle = if (settings.autoBackupEnabled) {
-                        "Every day at 12:00 AM to Drive"
-                    } else {
-                        "Off · tap to enable daily Drive backup"
+                    subtitle = when {
+                        settings.autoBackupEnabled && settings.driveBackupUrl.isNotBlank() ->
+                            "ON · 12:00 AM daily (Local + Drive folder)"
+                        settings.autoBackupEnabled ->
+                            "ON · 12:00 AM daily (Documents/PowerLog + OS Drive backup)"
+                        else -> "Off · tap to enable daily 12:00 AM backup"
                     },
                     onClick = { onToggleAutoBackup(!settings.autoBackupEnabled) },
                     trailing = {
@@ -285,9 +287,9 @@ fun SettingsScreen(
                 PowerLogHairline(modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsRow(
                     icon = PowerLogIcons.Share,
-                    title = "Google Drive setup",
+                    title = "Google Drive setup (optional)",
                     subtitle = if (settings.driveBackupUrl.isBlank()) {
-                        "Not set · paste Apps Script URL"
+                        "Auto OS Drive backup active · tap for Drive folder copy"
                     } else {
                         "Connected · tap to edit or copy script"
                     },

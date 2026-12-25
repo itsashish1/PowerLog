@@ -62,6 +62,7 @@ class PowerLogViewModel(application: Application) : AndroidViewModel(application
         loadDbAndPrefsAndScan()
         if (PowerLogPrefs.isAutoBackupEnabled(appContext)) {
             PowerLogBackupManager.scheduleNextMidnightBackup(appContext)
+            ensureTodayLocalBackup()
         }
         viewModelScope.launch {
             SmsRepository.smsUpdated.collect {
@@ -292,20 +293,35 @@ class PowerLogViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleAutoBackup(enabled: Boolean) {
-        val url = PowerLogPrefs.getDriveBackupUrl(appContext)
-        if (enabled && !PowerLogBackupManager.isValidAppsScriptUrl(url)) {
-            _notices.tryEmit("Set your Google Apps Script URL first")
-            return
-        }
         PowerLogPrefs.setAutoBackupEnabled(appContext, enabled)
         if (enabled) {
             PowerLogBackupManager.scheduleNextMidnightBackup(appContext)
-            _notices.tryEmit("Auto-backup scheduled daily at 12:00 AM")
+            ensureTodayLocalBackup(force = true)
+            val hasUrl = PowerLogBackupManager.isValidAppsScriptUrl(
+                PowerLogPrefs.getDriveBackupUrl(appContext),
+            )
+            _notices.tryEmit(
+                if (hasUrl) {
+                    "Midnight auto-backup ON (Local + Google Drive)"
+                } else {
+                    "Midnight auto-backup ON (Local + Android Drive backup)"
+                },
+            )
         } else {
             PowerLogBackupManager.cancelMidnightBackup(appContext)
             _notices.tryEmit("Midnight auto-backup turned off")
         }
         publishState()
+    }
+
+    private fun ensureTodayLocalBackup(force: Boolean = false) {
+        val todayFile = PowerLogBackupManager.buildBackupFileName()
+        val lastFile = PowerLogPrefs.getLastLocalBackupFileName(appContext)
+        if (!force && lastFile == todayFile) return
+        viewModelScope.launch(Dispatchers.IO) {
+            PowerLogBackupManager.saveLocalAutoBackup(appContext)
+            withContext(Dispatchers.Main) { publishState() }
+        }
     }
 
     fun backupNowToDrive() {
@@ -510,12 +526,19 @@ class PowerLogViewModel(application: Application) : AndroidViewModel(application
         val driveSecret = PowerLogPrefs.getDriveBackupSecret(appContext)
         val autoBackup = PowerLogPrefs.isAutoBackupEnabled(appContext)
         val lastBackupMs = PowerLogPrefs.getLastBackupTimeMs(appContext)
-        val lastBackupLabel = if (lastBackupMs > 0L) {
-            SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date(lastBackupMs))
+        val lastLocalMs = PowerLogPrefs.getLastLocalBackupTimeMs(appContext)
+        val effectiveLastMs = maxOf(lastBackupMs, lastLocalMs)
+        val lastBackupLabel = if (effectiveLastMs > 0L) {
+            SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date(effectiveLastMs))
         } else {
-            "Never"
+            "Scheduled 12:00 AM"
         }
-        val lastBackupStatus = PowerLogPrefs.getLastBackupStatus(appContext)
+        val lastBackupStatus = when {
+            PowerLogPrefs.getLastBackupStatus(appContext).isNotBlank() ->
+                PowerLogPrefs.getLastBackupStatus(appContext)
+            lastLocalMs > 0L -> "Saved in Documents/PowerLog"
+            else -> ""
+        }
 
         if (number.isBlank()) {
             val sampleSummaries = LogRange.entries.associateWith { PowerLogSampleData.summaryFor(it) }

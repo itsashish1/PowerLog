@@ -22,6 +22,8 @@ object PowerLogPrefs {
     private const val KEY_LAST_BACKUP_TIME_MS = "last_backup_time_ms"
     private const val KEY_LAST_BACKUP_STATUS = "last_backup_status"
     private const val KEY_LAST_BACKUP_FILE = "last_backup_file"
+    private const val KEY_LAST_LOCAL_BACKUP_MS = "last_local_backup_ms"
+    private const val KEY_LAST_LOCAL_BACKUP_FILE = "last_local_backup_file"
 
     val defaultParseFields = listOf("Voltage", "Current", "Motor", "Trip")
 
@@ -171,10 +173,23 @@ object PowerLogPrefs {
     }
 
     fun isAutoBackupEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_AUTO_BACKUP_ENABLED, false)
+        prefs(context).getBoolean(KEY_AUTO_BACKUP_ENABLED, true)
 
     fun setAutoBackupEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, enabled).apply()
+    }
+
+    fun getLastLocalBackupTimeMs(context: Context): Long =
+        prefs(context).getLong(KEY_LAST_LOCAL_BACKUP_MS, 0L)
+
+    fun getLastLocalBackupFileName(context: Context): String =
+        prefs(context).getString(KEY_LAST_LOCAL_BACKUP_FILE, "") ?: ""
+
+    fun recordLocalBackupResult(context: Context, timeMs: Long, fileName: String) {
+        prefs(context).edit()
+            .putLong(KEY_LAST_LOCAL_BACKUP_MS, timeMs)
+            .putString(KEY_LAST_LOCAL_BACKUP_FILE, fileName)
+            .apply()
     }
 
     fun getLastBackupTimeMs(context: Context): Long =
